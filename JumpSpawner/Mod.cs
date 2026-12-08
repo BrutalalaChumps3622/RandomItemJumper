@@ -94,6 +94,7 @@ namespace JumpSpawner
                 pos,
                 Quaternion.LookRotation(-forward),
                 new Il2CppSystem.Nullable<Vector3>(Vector3.one),
+                null,   // parent Transform (this version of the game has this extra slot)
                 false,
                 new Il2CppSystem.Nullable<int>(),
                 null,
