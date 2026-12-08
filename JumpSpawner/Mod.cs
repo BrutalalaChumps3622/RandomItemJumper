@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using BoneLib;
+using Il2CppSLZ.Marrow.Data;
 using Il2CppSLZ.Marrow.Pool;
 using Il2CppSLZ.Marrow.Warehouse;
 using MelonLoader;
@@ -22,10 +23,10 @@ namespace JumpSpawner
         private const float SpawnDistance = 1.5f;
         private const float Cooldown = 0.5f;
 
-        public override void OnInitializeMelon()
+        public override void OnSceneWasInitialized(int buildIndex, string sceneName)
         {
-            // Rebuild the spawn pool whenever a level finishes loading
-            Hooking.OnLevelInitialized += _ => BuildPool();
+            // New level loaded: throw away the old list, it gets rebuilt on the next jump
+            _barcodes.Clear();
         }
 
         private void BuildPool()
@@ -71,6 +72,7 @@ namespace JumpSpawner
 
         private void SpawnRandom()
         {
+            if (_barcodes.Count == 0) BuildPool();
             if (_barcodes.Count == 0) return;
 
             string barcode = _barcodes[_rng.Next(_barcodes.Count)];
