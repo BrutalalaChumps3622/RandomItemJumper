@@ -1,37 +1,82 @@
-using System;
 using System.Collections.Generic;
 using BoneLib;
+using BoneLib.BoneMenu;
 using Il2CppSLZ.Marrow.Data;
 using Il2CppSLZ.Marrow.Pool;
 using Il2CppSLZ.Marrow.Warehouse;
 using MelonLoader;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(JumpSpawner.Mod), "JumpSpawner", "1.0.0", "you")]
+[assembly: MelonInfo(typeof(JumpSpawner.Mod), "JumpSpawner", "1.2.0", "you")]
 [assembly: MelonGame("Stress Level Zero", "BONELAB")]
 
 namespace JumpSpawner
 {
     public class Mod : MelonMod
     {
-        private readonly List<string> _barcodes = new List<string>();
+        private class Entry
+        {
+            public string Barcode;
+            public bool IsGun;
+            public bool IsNpc;
+            public bool IsModded;
+        }
+
+        // Everything found in the game's warehouse, and the filtered list we actually pick from
+        private readonly List<Entry> _entries = new List<Entry>();
+        private readonly List<string> _candidates = new List<string>();
+        private bool _dirty = true;
+
         private readonly System.Random _rng = new System.Random();
 
         private bool _wasGrounded = true;
         private float _nextAllowed;
+        private const float Cooldown = 1f;
 
-        private const float SpawnDistance = 1.5f;
-        private const float Cooldown = 0.5f;
+        // Settings (changed from the BoneMenu)
+        private bool _enabled = true;
+        private int _itemsPerJump = 1;
+        private float _spawnDistance = 1.5f;
+
+        private bool _spawnGuns = true;
+        private bool _spawnNpcs = true;
+        private bool _spawnOther = true;
+        private bool _includeModded = false;
+
+        public override void OnInitializeMelon()
+        {
+            BuildMenu();
+        }
+
+        private void BuildMenu()
+        {
+            Page page = Page.Root.CreatePage("Jump Spawner", Color.cyan);
+
+            page.CreateBool("Enabled", Color.green, _enabled, v => _enabled = v);
+            page.CreateInt("Items Per Jump", Color.white, 1, _itemsPerJump, 1, 10, v => _itemsPerJump = v);
+            page.CreateFloat("Spawn Distance", Color.white, 0.25f, _spawnDistance, 0.5f, 5f, v => _spawnDistance = v);
+
+            Page filter = page.CreatePage("Filter", Color.yellow);
+            filter.CreateBool("Guns", Color.white, _spawnGuns, v => { _spawnGuns = v; _dirty = true; });
+            filter.CreateBool("NPCs", Color.white, _spawnNpcs, v => { _spawnNpcs = v; _dirty = true; });
+            filter.CreateBool("Props / Other", Color.white, _spawnOther, v => { _spawnOther = v; _dirty = true; });
+            filter.CreateBool("Include Modded Items", Color.magenta, _includeModded, v => { _includeModded = v; _dirty = true; });
+
+            page.CreateFunction("Rebuild Item List", Color.yellow, () => BuildPool());
+        }
 
         public override void OnSceneWasInitialized(int buildIndex, string sceneName)
         {
-            // New level loaded: throw away the old list, it gets rebuilt on the next jump
-            _barcodes.Clear();
+            // New level loaded: throw the old lists away, they get rebuilt on the next jump
+            _entries.Clear();
+            _candidates.Clear();
+            _dirty = true;
         }
 
         private void BuildPool()
         {
-            _barcodes.Clear();
+            _entries.Clear();
+            var tagCounts = new Dictionary<string, int>();
 
             var crates = AssetWarehouse.Instance.GetCrates();
             foreach (var crate in crates)
@@ -39,18 +84,62 @@ namespace JumpSpawner
                 var spawnable = crate.TryCast<SpawnableCrate>();
                 if (spawnable == null) continue;
 
-                // Base game content only (skips installed mods)
                 string palletId = spawnable.Pallet?.Barcode?.ID ?? "";
-                if (!palletId.StartsWith("SLZ.BONELAB")) continue;
+                bool isModded = !palletId.StartsWith("SLZ.BONELAB");
 
                 // Skip utility items you probably don't want duplicated
                 string title = spawnable.Title ?? "";
                 if (title.Contains("Spawn Gun")) continue;
 
-                _barcodes.Add(spawnable.Barcode.ID);
+                // Sort into guns / NPCs / everything else using the crate's tags
+                bool isGun = false;
+                bool isNpc = false;
+                var tags = spawnable.Tags;
+                if (tags != null)
+                {
+                    foreach (string tag in tags)
+                    {
+                        if (string.IsNullOrEmpty(tag)) continue;
+                        string t = tag.ToLowerInvariant();
+
+                        tagCounts.TryGetValue(t, out int n);
+                        tagCounts[t] = n + 1;
+
+                        if (t.Contains("npc")) isNpc = true;
+                        else if (t.Contains("gun") || t.Contains("firearm")) isGun = true;
+                    }
+                }
+
+                _entries.Add(new Entry
+                {
+                    Barcode = spawnable.Barcode.ID,
+                    IsGun = isGun,
+                    IsNpc = isNpc,
+                    IsModded = isModded
+                });
             }
 
-            LoggerInstance.Msg($"JumpSpawner pool: {_barcodes.Count} base game spawnables");
+            _dirty = true;
+            LoggerInstance.Msg($"JumpSpawner found {_entries.Count} spawnables");
+
+            // Handy for fixing the Guns / NPCs filter if the sorting is off
+            foreach (var kv in tagCounts)
+                LoggerInstance.Msg($"JumpSpawner tag '{kv.Key}': {kv.Value}");
+        }
+
+        private void RebuildCandidates()
+        {
+            _candidates.Clear();
+
+            foreach (var e in _entries)
+            {
+                if (e.IsModded && !_includeModded) continue;
+
+                bool allowed = e.IsGun ? _spawnGuns : e.IsNpc ? _spawnNpcs : _spawnOther;
+                if (allowed) _candidates.Add(e.Barcode);
+            }
+
+            _dirty = false;
         }
 
         public override void OnUpdate()
@@ -61,21 +150,38 @@ namespace JumpSpawner
             bool grounded = rig.physG.isGrounded;
 
             // Grounded -> airborne = jump
-            if (_wasGrounded && !grounded && Time.time >= _nextAllowed)
+            if (_enabled && _wasGrounded && !grounded && Time.time >= _nextAllowed)
             {
                 _nextAllowed = Time.time + Cooldown;
-                SpawnRandom();
+                SpawnItems();
             }
 
             _wasGrounded = grounded;
         }
 
-        private void SpawnRandom()
+        private void SpawnItems()
         {
-            if (_barcodes.Count == 0) BuildPool();
-            if (_barcodes.Count == 0) return;
+            if (_entries.Count == 0) BuildPool();
+            if (_dirty) RebuildCandidates();
+            if (_candidates.Count == 0) return;
 
-            string barcode = _barcodes[_rng.Next(_barcodes.Count)];
+            // In front of the player's head, flattened so it doesn't spawn at the floor or ceiling
+            Transform head = Player.Head;
+            Vector3 forward = Vector3.ProjectOnPlane(head.forward, Vector3.up).normalized;
+            Vector3 right = Vector3.Cross(Vector3.up, forward).normalized;
+            Vector3 center = head.position + forward * _spawnDistance;
+
+            for (int i = 0; i < _itemsPerJump; i++)
+            {
+                // Spread multiple items side by side so they don't spawn inside each other
+                float sideOffset = (i - (_itemsPerJump - 1) / 2f) * 0.5f;
+                SpawnOne(center + right * sideOffset, Quaternion.LookRotation(-forward));
+            }
+        }
+
+        private void SpawnOne(Vector3 position, Quaternion rotation)
+        {
+            string barcode = _candidates[_rng.Next(_candidates.Count)];
 
             var spawnable = new Spawnable
             {
@@ -84,17 +190,12 @@ namespace JumpSpawner
             };
             AssetSpawner.Register(spawnable);
 
-            // In front of the player's head, flattened so it doesn't spawn at the floor or ceiling
-            Transform head = Player.Head;
-            Vector3 forward = Vector3.ProjectOnPlane(head.forward, Vector3.up).normalized;
-            Vector3 pos = head.position + forward * SpawnDistance;
-
             AssetSpawner.Spawn(
                 spawnable,
-                pos,
-                Quaternion.LookRotation(-forward),
+                position,
+                rotation,
                 new Il2CppSystem.Nullable<Vector3>(Vector3.one),
-                null,   // parent Transform (this version of the game has this extra slot)
+                null,   // parent Transform
                 false,
                 new Il2CppSystem.Nullable<int>(),
                 null,
