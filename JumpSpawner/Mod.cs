@@ -33,6 +33,13 @@ namespace JumpSpawner
         private float _nextAllowed;
         private const float Cooldown = 1f;
 
+        // Jump / landing detection
+        private const float MinRiseSpeed = 0.75f;      // must be moving up at least this fast (m/s) to count as a jump
+        private const float LandingBlockTime = 0.4f;   // no spawns for this long after touching the ground
+        private float _lastHeadY;
+        private bool _hasLastHeadY;
+        private float _lastLandTime = -10f;
+
         // Settings (changed from the BoneMenu)
         private bool _enabled = true;
         private int _itemsPerJump = 1;
@@ -147,10 +154,29 @@ namespace JumpSpawner
             var rig = Player.PhysicsRig;
             if (rig == null || rig.physG == null) return;
 
+            Transform head = Player.Head;
+            if (head == null) return;
+
+            // How fast the player is moving up or down right now
+            float vy = 0f;
+            float dt = Time.deltaTime;
+            if (_hasLastHeadY && dt > 0f)
+                vy = (head.position.y - _lastHeadY) / dt;
+            _lastHeadY = head.position.y;
+            _hasLastHeadY = true;
+
             bool grounded = rig.physG.isGrounded;
 
-            // Grounded -> airborne = jump
-            if (_enabled && _wasGrounded && !grounded && Time.time >= _nextAllowed)
+            // Remember when we last touched the ground
+            if (!_wasGrounded && grounded)
+                _lastLandTime = Time.time;
+
+            // A real jump: leave the ground while moving UP, and not just after landing
+            bool tookOff = _wasGrounded && !grounded;
+            bool movingUp = vy > MinRiseSpeed;
+            bool notJustLanded = Time.time - _lastLandTime > LandingBlockTime;
+
+            if (_enabled && tookOff && movingUp && notJustLanded && Time.time >= _nextAllowed)
             {
                 _nextAllowed = Time.time + Cooldown;
                 SpawnItems();
