@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <!-- Change to your BONELAB install folder -->
+    <BonelabDir>C:\Program Files (x86)\Steam\steamapps\common\BONELAB</BonelabDir>
+    <ML>$(BonelabDir)\MelonLoader\net6</ML>
+    <IL2CPP>$(BonelabDir)\MelonLoader\Il2CppAssemblies</IL2CPP>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="MelonLoader"><HintPath>$(ML)\MelonLoader.dll</HintPath></Reference>
+    <Reference Include="Il2CppInterop.Runtime"><HintPath>$(ML)\Il2CppInterop.Runtime.dll</HintPath></Reference>
+    <Reference Include="Il2CppInterop.Common"><HintPath>$(ML)\Il2CppInterop.Common.dll</HintPath></Reference>
+    <Reference Include="Il2Cppmscorlib"><HintPath>$(IL2CPP)\Il2Cppmscorlib.dll</HintPath></Reference>
+    <Reference Include="Assembly-CSharp"><HintPath>$(IL2CPP)\Assembly-CSharp.dll</HintPath></Reference>
+    <Reference Include="UnityEngine"><HintPath>$(IL2CPP)\UnityEngine.dll</HintPath></Reference>
+    <Reference Include="UnityEngine.CoreModule"><HintPath>$(IL2CPP)\UnityEngine.CoreModule.dll</HintPath></Reference>
+    <Reference Include="BoneLib"><HintPath>$(BonelabDir)\Mods\BoneLib.dll</HintPath></Reference>
+  </ItemGroup>
+
+  <!-- Copies the built dll straight into your Mods folder -->
+  <Target Name="CopyToMods" AfterTargets="Build">
+    <Copy SourceFiles="$(OutputPath)JumpSpawner.dll" DestinationFolder="$(BonelabDir)\Mods" />
+  </Target>
+
+</Project>
