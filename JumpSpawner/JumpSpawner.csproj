@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <NoWarn>$(NoWarn);MSB3277</NoWarn>
+    <!-- Put every game dll flat in a folder called Libs next to this file -->
+    <LibDir>$(MSBuildProjectDirectory)/Libs</LibDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Uses every dll in Libs, so any extra Il2CppSLZ.*.dll you add is picked up automatically -->
+    <Reference Include="$(LibDir)/*.dll" />
+  </ItemGroup>
+
+</Project>
